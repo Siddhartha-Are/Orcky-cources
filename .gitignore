@@ -1,0 +1,5 @@
+.DS_Store
+cred.txt
+.env
+.env.*
+/dist/config.js

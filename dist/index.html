@@ -7,12 +7,15 @@
 <title>Orcky-Courses</title>
 <link rel="stylesheet" href="styles.css">
 <script defer src="curriculum.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.js"></script>
+<script defer src="config.js"></script>
+<script defer src="account.js"></script>
 <script defer src="app.js"></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
-<header class="header"><div class="shell bar"><a href="#" class="brand"><span class="mark" aria-hidden="true">O</span>Orcky<span class="brand-end">-Courses</span></a><nav aria-label="Primary"><a href="#" id="catalog-link">Courses</a><span id="global-progress"></span></nav></div></header>
+<header class="header"><div class="shell bar"><a href="#" class="brand"><span class="mark" aria-hidden="true">O</span>Orcky<span class="brand-end">-Courses</span></a><nav aria-label="Primary"><a href="#" id="catalog-link">Courses</a><span id="global-progress"></span><a href="#/progress" id="progress-link" hidden>My progress</a><a href="#/admin" id="admin-link" hidden>Admin</a><button type="button" class="button secondary" id="sign-out" hidden>Sign out</button></nav></div></header>
 <main id="main" tabindex="-1"></main>
-<footer class="shell footer"><span>Orcky-Courses</span><span>Progress is saved in this browser.</span></footer>
+<footer class="shell footer"><span>Orcky-Courses</span><span>Course progress is linked to your account.</span></footer>
 </body>
 </html>
