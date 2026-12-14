@@ -2,49 +2,14 @@
 
 const main = document.querySelector("main");
 const drafts = new Map();
-const progress = { completed: [], last: {} };
 let worker;
 let stopRun;
-let restoringSession = true;
-let accountMessage = "";
-
-function applyAccount(profile) {
-  drafts.clear();
-  progress.completed = profile?.completed ?? [];
-  progress.last = {};
-  if (profile) {
-    try {
-      progress.last = JSON.parse(localStorage.getItem("orcky-last-v2/" + profile.user_id)) ?? {};
-    } catch { /* Navigation history is optional. */ }
-  }
-}
 
 const escapeHTML = value => String(value).replace(/[&<>"']/g, char => ({
   "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
 }[char]));
 const lessonLink = (course, index) => "#/" + course + "/" + (index + 1);
 const lessonKey = (course, index) => course + "/" + index;
-const done = (course, index) => progress.completed.includes(lessonKey(course, index));
-const countDone = (key, course) => course.lessons.filter((_, i) => done(key, i)).length;
-
-function saveProgress() {
-  const user = accountSession.profile;
-  if (user) {
-    try { localStorage.setItem("orcky-last-v2/" + user.user_id, JSON.stringify(progress.last)); } catch { /* Navigation history is optional. */ }
-  }
-  refreshTotal();
-}
-
-function refreshTotal() {
-  let total = 0;
-  let complete = 0;
-  for (const [key, course] of Object.entries(courses)) {
-    total += course.lessons.length;
-    complete += countDone(key, course);
-  }
-  document.querySelector("#global-progress").textContent = complete + " of " + total + " complete";
-}
-
 function syntax(code) {
   const parts = code.split(/(#[^\n]*|"[^"\n]*"|'[^'\n]*'|\b(?:print|for|in|def|return|import|if|else|with|assert)\b)/g);
   return parts.map((part, i) => i % 2 ? '<span class="accent">' + escapeHTML(part) + '</span>' : escapeHTML(part)).join("");
@@ -52,15 +17,10 @@ function syntax(code) {
 
 function catalog() {
   const cards = Object.entries(courses).map(([key, course]) => {
-    const complete = countDone(key, course);
-    const last = progress.last[key];
-    const index = Number.isInteger(last) && course.lessons[last] ? last : 0;
-    const label = complete === course.lessons.length ? "Review course" : complete || last !== undefined ? "Continue course" : "Start " + course.title;
     return `<article class="course-card"><span class="course-icon" aria-hidden="true">${course.icon}</span>
       <h3>${course.title}</h3><p>${course.description}</p>
-      <span class="metadata">${complete} of ${course.lessons.length} lessons · ${percentage(complete,course.lessons.length)}% complete</span>
-      <progress class="meter" value="${complete}" max="${course.lessons.length}" aria-label="${course.title} progress"></progress>
-      <div class="actions"><a class="button" href="${lessonLink(key,index)}">${label}</a>
+      <span class="metadata">${course.lessons.length} lessons</span>
+      <div class="actions"><a class="button" href="${lessonLink(key,0)}">Start ${course.title}</a>
       ${key === "python" ? ["Intermediate","Advanced"].map(level => `<a class="button secondary" href="${lessonLink(key,course.lessons.findIndex(lesson => lesson.level === level && lesson.group === level + " Python"))}">${level} lessons</a>`).join("") : ""}</div></article>`;
   }).join("");
   const welcomeCode = 'topics = ["Python", "Git"]\n\nfor topic in topics:\n    print(f"Learn {topic} with Orcky")';
@@ -76,7 +36,7 @@ function sidebar(key, course, current) {
   return course.lessons.map((lesson, i) => {
     const heading = lastGroup === lesson.group ? "" : "<h3>" + escapeHTML(lesson.group) + "</h3>";
     lastGroup = lesson.group;
-    return heading + `<a class="lesson" data-search="${escapeHTML((lesson.title + " " + lesson.group + " " + lesson.summary).toLowerCase())}" href="${lessonLink(key,i)}" ${i === current ? 'aria-current="page"' : ""}><span class="status" aria-hidden="true">${done(key,i) ? "✓" : "○"}</span><span>${escapeHTML(lesson.title)}${done(key,i) ? '<span class="sr-only"> (complete)</span>' : ""}</span></a>`;
+    return heading + `<a class="lesson" data-search="${escapeHTML((lesson.title + " " + lesson.group + " " + lesson.summary).toLowerCase())}" href="${lessonLink(key,i)}" ${i === current ? 'aria-current="page"' : ""}><span>${escapeHTML(lesson.title)}</span></a>`;
   }).join("");
 }
 
@@ -117,10 +77,7 @@ function examplePanel(key, lesson) {
 
 function renderLesson(key, course, index) {
   const lesson = course.lessons[index];
-  const complete = countDone(key, course);
   const id = lessonKey(key, index);
-  progress.last[key] = index;
-  saveProgress();
   const exercises = lesson.practice.map(item => {
     const pieces = item.split(" — ");
     return "<li>" + (pieces.length > 1 ? "<strong>" + escapeHTML(pieces.shift()) + "</strong>" : "") + escapeHTML(pieces.join(" — ")) + "</li>";
@@ -129,8 +86,7 @@ function renderLesson(key, course, index) {
   main.innerHTML = `<div class="shell workspace">
     <button class="mobile-syllabus button secondary" id="show-chapters" type="button" aria-expanded="false" aria-controls="syllabus">Show chapters</button>
     <aside class="syllabus" id="syllabus" aria-label="Course chapters"><a href="#">All courses</a><h2>${course.title}</h2>
-    <span class="metadata" id="course-progress">${complete} of ${course.lessons.length} complete</span>
-    <progress class="meter" id="course-meter" value="${complete}" max="${course.lessons.length}" aria-label="Course progress"></progress>
+    <p class="metadata">${course.lessons.length} lessons</p>
     <label for="chapter-filter" class="sr-only">Search lessons</label>
     <input type="search" id="chapter-filter" class="chapter-filter" placeholder="Search lessons">
     <nav id="chapters" aria-label="Lessons">${sidebar(key,course,index)}</nav>
@@ -144,9 +100,8 @@ function renderLesson(key, course, index) {
       ${choices.map((choice,i) => `<label class="choice"><input type="radio" name="answer" value="${i}"><span>${escapeHTML(choice)}</span></label>`).join("")}</fieldset>
       <button class="button secondary" type="submit">Check answer</button><p class="feedback" id="feedback" role="status"></p></form></section>
     <div class="lesson-nav">${index > 0 ? `<a class="button secondary" href="${lessonLink(key,index-1)}">Previous lesson</a>` : '<a class="button secondary" href="#">All courses</a>'}
-    <button class="button" type="button" id="complete" aria-pressed="${done(key,index)}">${done(key,index) ? "Completed" : "Mark complete"}</button>
     ${index + 1 < course.lessons.length ? `<a class="button secondary" href="${lessonLink(key,index+1)}">Next lesson</a>` : '<a class="button secondary" href="#">Back to courses</a>'}</div>
-    <p id="progress-status" role="status"></p></article></div>`;
+    </article></div>`;
   const search = document.querySelector("#chapter-filter");
   const noMatch = document.querySelector("#chapter-empty");
   function filterChapters() {
@@ -179,38 +134,6 @@ function renderLesson(key, course, index) {
     const selected = new FormData(event.currentTarget).get("answer");
     document.querySelector("#feedback").textContent = selected === null ? "Choose an answer first."
       : Number(selected) === answer ? "Correct. " + explanation : "Try again. Think about the example in this lesson.";
-  });
-  document.querySelector("#complete").addEventListener("click", async event => {
-    const button = event.currentTarget;
-    const status = document.querySelector("#progress-status");
-    const user = accountSession.profile;
-    const next = !done(key,index);
-    button.disabled = true;
-    status.textContent = "Saving progress…";
-    try {
-      await accountSession.setCompleted(key,index,next);
-    } catch (error) {
-      status.textContent = error.message;
-      button.disabled = false;
-      return;
-    }
-    if (accountSession.profile?.user_id !== user.user_id) return;
-    if (next && !done(key,index)) progress.completed.push(id);
-    if (!next) progress.completed = progress.completed.filter(value => value !== id);
-    refreshTotal();
-    if (!button.isConnected) {
-      route();
-      return;
-    }
-    button.disabled = false;
-    status.textContent = "Progress saved.";
-    button.textContent = done(key,index) ? "Completed" : "Mark complete";
-    button.setAttribute("aria-pressed", String(done(key,index)));
-    const count = countDone(key,course);
-    document.querySelector("#course-progress").textContent = count + " of " + course.lessons.length + " complete";
-    document.querySelector("#course-meter").value = count;
-    document.querySelector("#chapters").innerHTML = sidebar(key,course,index);
-    filterChapters();
   });
   if (key === "python") bindEditor(lesson,id);
   else document.querySelector("#copy-code").addEventListener("click", async () => {
@@ -252,7 +175,7 @@ function bindEditor(lesson, id) {
   let frames = [];
   let frameIndex = 0;
   let sourceLines = [];
-  const draftKey = () => "orcky-editor-v3/" + accountSession.profile.user_id + "/" + id + "/" + mode;
+  const draftKey = () => "orcky-editor-v2/" + id + "/" + mode;
   const original = () => mode === "example" ? { code: lesson.code, input: lesson.input } : {
     code: lesson.challenge.starter, input: ""
   };
@@ -444,106 +367,7 @@ function bindEditor(lesson, id) {
   controls("idle");
 }
 
-function percentage(count,total) {
-  return Math.round(count * 10000 / total) / 100;
-}
-
-function renderSignIn() {
-  const notice = restoringSession ? "Checking your session…" : !accountSession.configured
-    ? "Account access is unavailable until the site administrator configures Supabase." : accountMessage;
-  main.innerHTML = `<section class="shell account-page"><div class="content-card sign-in">
-    <h1>Sign in to Orcky-Courses</h1>
-    <p>Use the email and password supplied by your course administrator.</p>
-    <form id="sign-in-form" ${restoringSession || !accountSession.configured ? "hidden" : ""}>
-      <label for="sign-in-email">Email</label><input id="sign-in-email" name="email" type="email" autocomplete="username" required>
-      <label for="sign-in-password">Password</label><input id="sign-in-password" name="password" type="password" autocomplete="current-password" required>
-      <button type="submit" class="button">Sign in</button>
-    </form><p id="account-message" role="status">${escapeHTML(notice)}</p>
-    </div></section>`;
-  document.querySelector("#sign-in-form").addEventListener("submit", async event => {
-    event.preventDefault();
-    const form = event.currentTarget;
-    const values = new FormData(form);
-    const status = document.querySelector("#account-message");
-    const button = form.querySelector("button");
-    button.disabled = true;
-    status.textContent = "Signing in…";
-    try {
-      applyAccount(await accountSession.signIn(String(values.get("email")).trim(), String(values.get("password"))));
-      accountMessage = "";
-      route(true);
-    } catch (error) {
-      status.textContent = error.message;
-      button.disabled = false;
-    }
-  });
-}
-
-function courseMeter(label, count, total) {
-  return `<progress class="meter" value="${count}" max="${total}" aria-label="${escapeHTML(label)}"></progress><span>${count} of ${total} lessons · <strong>${percentage(count,total)}%</strong></span>`;
-}
-
-function renderProgress() {
-  main.innerHTML = `<section class="shell account-page"><h1>My progress</h1>
-    <p>${escapeHTML(accountSession.profile.email)}</p>
-    <div class="courses-grid">${Object.entries(courses).map(([key,course]) => {
-      const count = countDone(key,course);
-      const next = course.lessons.findIndex((_, i) => !done(key,i));
-      return `<article class="course-card"><h2>${escapeHTML(course.title)}</h2>
-        ${courseMeter(course.title,count,course.lessons.length)}
-        <div class="actions"><a class="button" href="${lessonLink(key,Math.max(0,next))}">${next < 0 ? "Review course" : "Next incomplete lesson"}</a></div></article>`;
-    }).join("")}</div></section>`;
-}
-
-function renderAdmin() {
-  if (!accountSession.profile.is_admin) {
-    main.innerHTML = '<section class="shell account-page"><h1>Admin access required</h1><a href="#/progress">Go to my progress</a></section>';
-    return;
-  }
-
-  main.innerHTML = `<section class="shell account-page"><h1>Learner progress</h1>
-    <p>Percentages reflect lessons marked complete in each course.</p>
-    <div class="actions"><button id="refresh-report" class="button secondary">Refresh progress</button></div>
-    <p id="report-status" role="status"></p><div id="report-table" class="report-table"></div></section>`;
-  const status = document.querySelector("#report-status");
-  const table = document.querySelector("#report-table");
-  const button = document.querySelector("#refresh-report");
-  async function refresh() {
-    status.textContent = "Loading progress…";
-    button.disabled = true;
-    try {
-      const report = await accountSession.loadReport();
-      const users = Object.entries(report.users).sort(([a],[b]) => a.localeCompare(b));
-      table.innerHTML = users.length ? `<table><caption>Completion by learner and course</caption>
-        <thead><tr><th scope="col">Learner email</th>${Object.values(courses).map(course => `<th scope="col">${escapeHTML(course.title)}</th>`).join("")}</tr></thead>
-        <tbody>${users.map(([email, enrolled]) => `<tr><th scope="row">${escapeHTML(email)}</th>
-          ${Object.entries(courses).map(([key,course]) => enrolled[key]
-            ? `<td>${courseMeter(email + " / " + course.title, Number(enrolled[key].completed), Number(enrolled[key].total))}</td>`
-            : "<td>Unavailable</td>").join("")}</tr>`).join("")}</tbody></table>` : "";
-      status.textContent = users.length ? users.length + " enrolled accounts. Updated " + new Date(report.updated_at).toLocaleString() + "." : "No learner records yet.";
-    } catch (error) {
-      status.textContent = error.message;
-    } finally {
-      button.disabled = false;
-    }
-  }
-  button.addEventListener("click",refresh);
-  refresh();
-}
-
 function route(focus = false) {
-  const user = accountSession.profile;
-  document.querySelector("#progress-link").hidden = !user;
-  document.querySelector("#admin-link").hidden = !user?.is_admin;
-  document.querySelector("#sign-out").hidden = !user;
-  if (!user) {
-    if (stopRun) stopRun();
-    worker?.terminate();
-    worker = null;
-    document.querySelector("#global-progress").textContent = "";
-    renderSignIn();
-    return;
-  }
   if (location.hash === "#course-catalog" && document.querySelector("#course-catalog")) {
     document.querySelector("#course-catalog").scrollIntoView();
     return;
@@ -556,14 +380,7 @@ function route(focus = false) {
   const [, key, value] = location.hash.split("/");
   const index = Number(value) - 1;
   const course = Object.hasOwn(courses,key) ? courses[key] : null;
-  refreshTotal();
-  if (key === "progress") {
-    document.title = "My progress | Orcky-Courses";
-    renderProgress();
-  } else if (key === "admin") {
-    document.title = "Learner progress | Orcky-Courses";
-    renderAdmin();
-  } else if (course && Number.isInteger(index) && course.lessons[index]) {
+  if (course && Number.isInteger(index) && course.lessons[index]) {
     document.title = course.lessons[index].title + " | Orcky-Courses";
     renderLesson(key,course,index);
   } else {
@@ -580,26 +397,5 @@ document.querySelector(".skip").addEventListener("click", event => {
   main.focus();
   main.scrollIntoView();
 });
-document.querySelector("#sign-out").addEventListener("click", async event => {
-  const button = event.currentTarget;
-  button.disabled = true;
-  try {
-    await accountSession.signOut();
-    applyAccount(null);
-    accountMessage = "Signed out.";
-    route(true);
-  } catch (error) {
-    window.alert(error.message);
-  } finally {
-    button.disabled = false;
-  }
-});
-
 window.addEventListener("hashchange", () => route(true));
 route();
-accountSession.restore().then(applyAccount).catch(error => {
-  accountMessage = error.message;
-}).finally(() => {
-  restoringSession = false;
-  route();
-});
